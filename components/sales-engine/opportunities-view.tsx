@@ -1,6 +1,7 @@
 "use client";
 
-import { SafeItem } from "@/components/ui/safe-boundary";
+import { SafeItem, SafeSection } from "@/components/ui/safe-boundary";
+import { RecentActivityPanel } from "@/components/sales-engine/recent-activity-panel";
 import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Download, ExternalLink } from "lucide-react";
@@ -8,6 +9,7 @@ import {
   dismissSignal,
   downloadOpportunitiesCsv,
   fetchOpportunities,
+  fetchOpportunityRecentActivity,
   syncSignalToCrm,
   type OpportunityApi,
   type OpportunityFilters,
@@ -276,6 +278,18 @@ export function OpportunitiesView() {
                             </div>
                             <div className="space-y-1.5">
                               <p className="text-[11px] font-semibold uppercase text-gray-400">Contact</p>
+                              {item.contact.name && item.contact.personSource && (
+                                <p className="text-[11px] text-gray-500">
+                                  {item.contact.name} · from{" "}
+                                  {item.contact.personSourceUrl ? (
+                                    <a href={item.contact.personSourceUrl} target="_blank" rel="noreferrer" className="text-sky-700 hover:underline">
+                                      {item.contact.personSource}
+                                    </a>
+                                  ) : (
+                                    item.contact.personSource
+                                  )}
+                                </p>
+                              )}
                               {item.contact.email && (
                                 <p className="text-[12px] text-[#09232d]">
                                   {item.contact.email}{" "}
@@ -304,6 +318,14 @@ export function OpportunitiesView() {
                                 Not relevant — dismiss
                               </button>
                             </div>
+                          </div>
+                          <div className="mt-4 border-t border-gray-100 pt-3">
+                            <SafeSection name="opportunity-recent-activity" label="recent activity" compact>
+                              <RecentActivityPanel
+                                recordKey={["opportunity", item.id]}
+                                load={() => fetchOpportunityRecentActivity(item.id)}
+                              />
+                            </SafeSection>
                           </div>
                         </td>
                       </tr>

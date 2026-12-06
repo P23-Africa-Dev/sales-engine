@@ -17,7 +17,10 @@ class SerperPersonSearchAdapter
     /**
      * @return list<array{title: string, snippet: ?string, url: ?string}>
      */
-    public function searchPerson(Organization $organization, string $personName, string $contextQuery = '', string $title = ''): array
+    /**
+     * @param  array{gl?: string, hl?: string}  $locale  Search in the company's country and language.
+     */
+    public function searchPerson(Organization $organization, string $personName, string $contextQuery = '', string $title = '', array $locale = []): array
     {
         if (! $this->isEnabled()) {
             return [];
@@ -38,10 +41,12 @@ class SerperPersonSearchAdapter
                     'X-API-KEY' => (string) config('services.serper.api_key'),
                     'Content-Type' => 'application/json',
                 ])
-                ->post($baseUrl.'/search', [
+                ->post($baseUrl.'/search', array_filter([
                     'q' => $query,
                     'num' => 5,
-                ]);
+                    'gl' => $locale['gl'] ?? null,
+                    'hl' => $locale['hl'] ?? null,
+                ]));
 
             ApiUsage::query()->create([
                 'organization_id' => $organization->id,

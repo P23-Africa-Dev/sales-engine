@@ -161,6 +161,9 @@ class EnrichLeadContactsJob implements ShouldQueue
                     'contact_person' => $personName,
                     'title' => trim((string) ($found['title'] ?? '')),
                     'linkedin_url' => trim((string) ($found['linkedin_url'] ?? '')),
+                    // Where the name came from (a register, the company website), shown to the user.
+                    'contact_person_source' => trim((string) ($found['decision_maker_source'] ?? '')),
+                    'contact_person_source_url' => trim((string) ($found['decision_maker_source_url'] ?? '')),
                 ]);
             }
         }

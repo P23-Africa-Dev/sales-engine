@@ -11,6 +11,7 @@ use App\Models\OutreachActivity;
 use App\Models\SocialSignal;
 use App\Services\Chat\IcpChatContextBuilder;
 use App\Services\Llm\GlmClient;
+use App\Services\Research\RecentActivityBrief;
 use App\Support\IcpMeaning;
 use App\Support\TimeGreeting;
 use Illuminate\Support\Collection;
@@ -21,6 +22,7 @@ class OutreachDraftService
     public function __construct(
         private readonly GlmClient $glm,
         private readonly IcpChatContextBuilder $icpChatContext,
+        private readonly RecentActivityBrief $recentActivity,
     ) {}
 
     /**
@@ -131,7 +133,7 @@ class OutreachDraftService
         ?string $clientTimezone = null,
         ?int $userId = null,
     ): array {
-        $prompt = "Respond to this social post with a compliant email outreach draft.\n\nPost: {$signal->post_text}\nPersona: {$signal->persona}\nProblem: {$signal->problem}";
+        $prompt = $this->signalPrompt($signal);
 
         $composed = $signal->suggested_message ?: $this->compose($organization, $icp, $prompt, 'email', [], $clientTimezone);
         $normalized = $this->normalizeEmailParts('email', $composed, 'Following up on your post');
@@ -210,7 +212,7 @@ class OutreachDraftService
                 ->find($activity->social_signal_id);
 
             if ($signal) {
-                $prompt = "Respond to this social post with a compliant email outreach draft.\n\nPost: {$signal->post_text}\nPersona: {$signal->persona}\nProblem: {$signal->problem}";
+                $prompt = $this->signalPrompt($signal);
             }
         }
 
@@ -492,7 +494,7 @@ class OutreachDraftService
         }
 
         try {
-            $system = "Draft a concise {$channel} outreach message for the user's specific request. Do not claim the message was sent. Professional tone for African B2B. ".TimeGreeting::promptContext($clientTimezone).' '.IcpMeaning::RULE.' The message goes from the user to the lead: the reason for reaching out is what the user is looking for (their ICP need) and why this lead is part of it. Use the target industries, territories and decision makers to tailor the angle; never describe the ICP as the user\'s own business. Reference the provided lead context when relevant. When prior chat turns are provided, keep continuity with that conversation. Output ONLY the sendable message body. No subject line, no "Subject:" header, no To/From headers, and no ICP analysis preamble.';
+            $system = "Draft a concise {$channel} outreach message for the user's specific request. Do not claim the message was sent. Professional tone for African B2B. ".TimeGreeting::promptContext($clientTimezone).' '.IcpMeaning::RULE.' The message goes from the user to the lead: the reason for reaching out is what the user is looking for (their ICP need) and why this lead is part of it. Use the target industries, territories and decision makers to tailor the angle; never describe the ICP as the user\'s own business. Reference the provided lead context when relevant. When a lead has recent_activity, open with one accurate, specific reference to the most relevant point (no exaggeration, no facts beyond it). When prior chat turns are provided, keep continuity with that conversation. Output ONLY the sendable message body. No subject line, no "Subject:" header, no To/From headers, and no ICP analysis preamble.';
             if ($channel === 'sms') {
                 $system .= ' This is an SMS. Keep it under 320 characters. No subject line.';
             }
@@ -522,12 +524,18 @@ class OutreachDraftService
                     'leads' => collect($leads)->map(function (Lead $lead) {
                         $meta = is_array($lead->meta) ? $lead->meta : [];
 
-                        return [
+                        return array_filter([
                             'name' => $lead->name,
                             'summary' => $lead->summary,
                             'score' => $lead->score,
                             'icp_relevance_reason' => $meta['icp_relevance_reason'] ?? null,
-                        ];
+                            // Only a brief the user already opened (cached); drafting never searches.
+                            'recent_activity' => $this->recentActivityPoints(
+                                (string) ($meta['company'] ?? $lead->name),
+                                isset($meta['website']) ? (string) $meta['website'] : null,
+                                isset($meta['location']) ? (string) $meta['location'] : null,
+                            ),
+                        ], static fn ($value): bool => $value !== null && $value !== []);
                     })->all(),
                     'additional_instructions' => $extraInstructions,
                 ], JSON_UNESCAPED_UNICODE),
@@ -537,6 +545,44 @@ class OutreachDraftService
         } catch (\Throwable) {
             return 'Draft outreach for '.$icp->name.': '.$prompt;
         }
+    }
+
+    /**
+     * The drafting brief for a signal, with the company's recent activity when the user
+     * has already opened it.
+     */
+    private function signalPrompt(SocialSignal $signal): string
+    {
+        $prompt = "Respond to this social post with a compliant email outreach draft.\n\nPost: {$signal->post_text}\nPersona: {$signal->persona}\nProblem: {$signal->problem}";
+
+        $firmographics = is_array($signal->meta['firmographics'] ?? null) ? $signal->meta['firmographics'] : [];
+        $recent = $this->recentActivityPoints(
+            (string) $signal->company_name,
+            isset($firmographics['website']) ? (string) $firmographics['website'] : null,
+            (string) ($firmographics['headquarters'] ?? $signal->territory ?? ''),
+        );
+        if ($recent !== []) {
+            $prompt .= "\nRecent activity at {$signal->company_name} (last 30 days; use at most one, accurately): "
+                .implode(' | ', array_map(fn (array $p): string => trim(($p['date'] ?? '').' '.$p['text']), $recent));
+        }
+
+        return $prompt;
+    }
+
+    /**
+     * @return list<array{date: ?string, text: string}>
+     */
+    private function recentActivityPoints(string $company, ?string $website, ?string $location): array
+    {
+        if (trim($company) === '') {
+            return [];
+        }
+        $brief = $this->recentActivity->cached($company, $website, $location);
+
+        return array_map(
+            fn (array $point): array => ['date' => $point['date'] ?? null, 'text' => (string) $point['text']],
+            is_array($brief['points'] ?? null) ? $brief['points'] : [],
+        );
     }
 
     /**

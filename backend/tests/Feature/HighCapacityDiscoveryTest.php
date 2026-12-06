@@ -113,9 +113,16 @@ class HighCapacityDiscoveryTest extends TestCase
         Queue::fake([EnrichLeadContactsJob::class]);
 
         $serperCalls = 0;
-        Http::fake(function ($request) use (&$serperCalls) {
+        $mapsCalls = 0;
+        Http::fake(function ($request) use (&$serperCalls, &$mapsCalls) {
             if (! str_contains($request->url(), 'google.serper.dev')) {
                 return Http::response(['error' => 'unexpected'], 500);
+            }
+            // Maps listings have their own budget: main business cities per country.
+            if (str_ends_with($request->url(), '/places')) {
+                $mapsCalls++;
+
+                return Http::response(['places' => []], 200);
             }
 
             $serperCalls++;
@@ -157,6 +164,8 @@ class HighCapacityDiscoveryTest extends TestCase
         $this->assertLessThanOrEqual(100, count($leads));
         $this->assertLessThan(60_000, $elapsedMs);
         $this->assertLessThanOrEqual(30, $serperCalls);
+        // 3 countries x up to 3 cities; a second page only when the first came back full.
+        $this->assertLessThanOrEqual(9, $mapsCalls);
         Queue::assertPushed(EnrichLeadContactsJob::class);
     }
 }

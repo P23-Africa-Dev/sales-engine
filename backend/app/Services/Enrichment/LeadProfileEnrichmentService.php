@@ -8,6 +8,7 @@ use App\Services\Discovery\DTO\IcpBrief;
 use App\Services\Discovery\QueryIntentService;
 use App\Services\Enrichment\DTO\EnrichedLeadProfile;
 use App\Services\Llm\GlmClient;
+use App\Services\Registry\DirectorLookup;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -27,6 +28,7 @@ class LeadProfileEnrichmentService
         private readonly ContactEnrichmentOrchestrator $contactOrchestrator,
         private readonly QueryIntentService $queryIntent,
         private readonly ProfileUrlValidator $profileUrlValidator,
+        private readonly DirectorLookup $directors,
     ) {}
 
     public function resetBudget(): void
@@ -112,7 +114,9 @@ class LeadProfileEnrichmentService
     }
 
     /**
-     * Best-effort decision-maker lookup for company-target leads.
+     * Best-effort decision-maker lookup for company-target leads, in any country:
+     * an official register or the company's own team pages first (DirectorLookup), then a
+     * web search in the company's language, then any registered officer as a last resort.
      *
      * @param  array<string, mixed>  $extracted
      * @return array<string, mixed>
@@ -130,12 +134,54 @@ class LeadProfileEnrichmentService
             return $extracted;
         }
 
+        $location = isset($extracted['location']) ? trim((string) $extracted['location']) : null;
+        $country = $this->directors->countryFor($location, array_map('strval', $brief->territories));
+        $website = trim((string) ($extracted['website'] ?? '')) ?: null;
+        $wantedRoles = array_values(array_filter(array_map('strval', $brief->decisionMakers)));
+
+        $director = $this->directors->find($organization, $companyName, $country, $wantedRoles, $website, location: $location);
+        if ($director !== null) {
+            return $this->withDecisionMaker($organization, $icp, $companyName, $brief, $extracted, [
+                'name' => $director['name'],
+                'title' => $director['title'],
+                'url' => '',
+            ], $director);
+        }
+
+        // "Managing Director / CEO" is two titles; quoted whole it matches almost nothing.
         $titleHints = $brief->decisionMakers !== []
-            ? array_slice($brief->decisionMakers, 0, 2)
+            ? array_slice(array_values(array_unique(array_filter(array_map(
+                'trim',
+                preg_split('#\s*(?:/|\||,|\bor\b)\s*#iu', implode('/', array_slice($brief->decisionMakers, 0, 2))) ?: [],
+            )))), 0, 3)
             : ['CEO', 'founder'];
+        $localTitle = $this->directors->wantsTopLeaders($wantedRoles) ? $this->directors->localLeaderTitle($country) : null;
+        if ($localTitle !== null) {
+            $titleHints[] = $localTitle;
+        }
         $titleQuery = implode(' OR ', array_map(fn (string $t) => '"'.trim($t).'"', $titleHints));
 
-        $searchResults = $this->searchDecisionMaker($organization, $companyName, $titleQuery);
+        $searchResults = $this->searchDecisionMaker($organization, $companyName, $titleQuery, $this->directors->searchLocale($country));
+        $person = $searchResults !== [] ? $this->guessPersonFromResults($searchResults, $companyName) : null;
+        // A search result with a stated role wins; a bare name next to the company (no role)
+        // loses to a register or team-page entry that states one (live case: Tesco).
+        if ($person !== null && trim((string) ($person['title'] ?? '')) !== '') {
+            return $this->withDecisionMaker($organization, $icp, $companyName, $brief, $extracted, $person, null);
+        }
+
+        // Nobody in the wanted role: a registered officer or named team member still beats no one.
+        $anyDirector = $this->directors->find($organization, $companyName, $country, $wantedRoles, $website, strict: false, location: $location);
+        if ($anyDirector === null && $person !== null) {
+            return $this->withDecisionMaker($organization, $icp, $companyName, $brief, $extracted, $person, null);
+        }
+        if ($anyDirector !== null) {
+            return $this->withDecisionMaker($organization, $icp, $companyName, $brief, $extracted, [
+                'name' => $anyDirector['name'],
+                'title' => $anyDirector['title'],
+                'url' => '',
+            ], $anyDirector);
+        }
+
         if ($searchResults === []) {
             // A real lookup ran and found nothing usable — this is a genuine
             // attempt, not "never tried."
@@ -144,36 +190,49 @@ class LeadProfileEnrichmentService
             return $extracted;
         }
 
-        $person = $this->guessPersonFromResults($searchResults, $companyName);
-        $personName = $person['name'] ?? null;
-        if ($personName === null) {
-            // Still try to pull title/linkedin from snippets without a named person.
-            $profile = $this->parseWithGlm(
-                $organization,
-                $companyName.' contact',
-                $brief->query,
-                $searchResults,
-                trim((string) ($titleHints[0] ?? '')),
-                $companyName,
-            )->withEnrichmentAttempted(true);
+        // Still try to pull title/linkedin from snippets without a named person.
+        $profile = $this->parseWithGlm(
+            $organization,
+            $companyName.' contact',
+            $brief->query,
+            $searchResults,
+            trim((string) ($titleHints[0] ?? '')),
+            $companyName,
+        )->withEnrichmentAttempted(true);
 
-            if ($profile->title !== '' || $profile->profileUrls !== []) {
-                $merged = $profile->mergeIntoExtraction($extracted);
-                if (trim((string) ($merged['company'] ?? '')) === '') {
-                    $merged['company'] = $companyName;
-                }
-
-                return $merged;
+        if ($profile->title !== '' || $profile->profileUrls !== []) {
+            $merged = $profile->mergeIntoExtraction($extracted);
+            if (trim((string) ($merged['company'] ?? '')) === '') {
+                $merged['company'] = $companyName;
             }
 
-            $extracted['enrichment_attempted'] = true;
-
-            return $extracted;
+            return $merged;
         }
 
-        // The role comes only from the search result itself, never from the roles the ICP
+        $extracted['enrichment_attempted'] = true;
+
+        return $extracted;
+    }
+
+    /**
+     * @param  array<string, mixed>  $extracted
+     * @param  array{name: string, title: string, url: string}  $person
+     * @param  array{name: string, title: string, source: string, source_url: string, level: string}|null  $director
+     * @return array<string, mixed>
+     */
+    private function withDecisionMaker(
+        Organization $organization,
+        IcpProfile $icp,
+        string $companyName,
+        IcpBrief $brief,
+        array $extracted,
+        array $person,
+        ?array $director,
+    ): array {
+        // The role comes only from the source itself, never from the roles the ICP
         // asked for: a guessed title presented as fact is worse than no title.
         $evidencedTitle = (string) ($person['title'] ?? '');
+        $personName = $person['name'];
         $enriched = $this->enrich($organization, $icp, $personName, $brief->query, array_merge($extracted, [
             'company' => $companyName,
             'title' => $evidencedTitle,
@@ -190,14 +249,21 @@ class LeadProfileEnrichmentService
             $merged['linkedin_url'] = $person['url'];
         }
         $merged['contact_person'] = $personName;
+        if ($director !== null) {
+            // Where the name came from, so the user can see how solid it is.
+            $merged['decision_maker_source'] = $director['source'];
+            $merged['decision_maker_source_url'] = $director['source_url'];
+            $merged['decision_maker_level'] = $director['level'];
+        }
 
         return $merged;
     }
 
     /**
+     * @param  array{gl?: string, hl?: string}  $locale
      * @return list<array{title: string, snippet: ?string, url: ?string}>
      */
-    private function searchDecisionMaker(Organization $organization, string $companyName, string $titleQuery): array
+    private function searchDecisionMaker(Organization $organization, string $companyName, string $titleQuery, array $locale = []): array
     {
         if (! $this->serper->isEnabled() || $this->serperCallsThisRun >= self::MAX_SERPER_CALLS_PER_RUN) {
             return [];
@@ -209,6 +275,8 @@ class LeadProfileEnrichmentService
             $organization,
             $companyName,
             trim($titleQuery.' site:linkedin.com/in'),
+            '',
+            $locale,
         );
     }
 
@@ -245,7 +313,7 @@ class LeadProfileEnrichmentService
             foreach (array_slice($segments, 1) as $segment) {
                 $segment = trim((string) preg_replace('/\s+(?:at|@)\s+.+$/iu', '', $segment));
                 if ($segment !== '' && ! preg_match('/linkedin/i', $segment) && ! $this->mentionsCompany($segment, $companyName)
-                    && preg_match('/\b(?:ceo|cto|cfo|coo|chief|founder|co-founder|director|head|manager|partner|principal|president|vice|vp|officer|lead|owner|chairman|associate|analyst)\b/i', $segment)) {
+                    && preg_match('/\b(?:ceo|cto|cfo|coo|chief|founder|co-founder|director|head|manager|partner|principal|president|vice|vp|officer|lead|owner|chairman|associate|analyst|gesch\x{e4}ftsf\x{fc}hrer\w*|directeur|directrice|g\x{e9}rant\w*|pr\x{e9}sident\w*|directeur g\x{e9}n\x{e9}ral|director general|diretor|amministratore|bestuurder|vorstand)\b/iu', $segment)) {
                     $role = mb_substr($segment, 0, 90);
                     break;
                 }

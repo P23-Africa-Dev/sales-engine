@@ -46,6 +46,9 @@ class LeadResource extends JsonResource
             'title' => $title !== '' ? $title : null,
             'company' => $company !== '' ? $company : null,
             'contact_person' => $contactPerson !== '' ? $contactPerson : null,
+            // Where the contact person's name and role came from (e.g. "Companies House").
+            'contact_person_source' => $contactPerson !== '' && trim((string) ($meta['contact_person_source'] ?? '')) !== '' ? (string) $meta['contact_person_source'] : null,
+            'contact_person_source_url' => $contactPerson !== '' && trim((string) ($meta['contact_person_source_url'] ?? '')) !== '' ? (string) $meta['contact_person_source_url'] : null,
             'location' => isset($meta['location']) ? (string) $meta['location'] : null,
             'website' => isset($meta['website']) ? (string) $meta['website'] : null,
             'email' => $email !== '' ? $email : null,

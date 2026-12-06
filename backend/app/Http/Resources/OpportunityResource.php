@@ -51,6 +51,9 @@ class OpportunityResource extends JsonResource
                 'emailStatus' => $contact['email_status'] ?? null,
                 'phone' => $contact['phone'] ?? null,
                 'linkedinUrl' => $contact['linkedin_url'] ?? null,
+                // Where the person's name and role came from (e.g. "Companies House").
+                'personSource' => $contact['person_source'] ?? null,
+                'personSourceUrl' => $contact['person_source_url'] ?? null,
             ],
             'contactStatus' => self::contactStatus($this->resource),
             'status' => $this->status,

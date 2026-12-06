@@ -613,6 +613,9 @@ export type ChatLead = {
   title?: string | null;
   company?: string | null;
   contact_person?: string | null;
+  /** Where the contact person's name and role came from, e.g. "Companies House". */
+  contact_person_source?: string | null;
+  contact_person_source_url?: string | null;
   location?: string | null;
   website?: string | null;
   email?: string | null;
@@ -2206,6 +2209,9 @@ export type OpportunityApi = {
     emailStatus: string | null;
     phone: string | null;
     linkedinUrl: string | null;
+    /** Where the person's name and role came from, e.g. "Companies House" or "Company website". */
+    personSource?: string | null;
+    personSourceUrl?: string | null;
   };
   contactStatus: OpportunityContactStatus | string;
   status: string;
@@ -2255,4 +2261,33 @@ export async function downloadOpportunitiesCsv(filters: OpportunityFilters = {})
   }
 
   return { blob: await response.blob(), filename: "opportunities.csv" };
+}
+
+// ── Recent activity: what happened at a company in the last 30 days ───────────
+
+export type RecentActivityPoint = {
+  /** YYYY-MM-DD */
+  date: string | null;
+  text: string;
+  source: string;
+  url: string;
+};
+
+export type RecentActivityBrief = {
+  /** found = dated points; none = nothing recent; unavailable = searches couldn't run. */
+  status: "found" | "none" | "unavailable" | string;
+  points: RecentActivityPoint[];
+  generated_at: string;
+};
+
+export function fetchOpportunityRecentActivity(id: number): Promise<RecentActivityBrief> {
+  return withSessionRetry(() =>
+    seRequest<RecentActivityBrief>({ method: "GET", path: `/opportunities/${id}/recent-activity`, timeoutMs: 90_000 }),
+  );
+}
+
+export function fetchLeadRecentActivity(id: number): Promise<RecentActivityBrief> {
+  return withSessionRetry(() =>
+    seRequest<RecentActivityBrief>({ method: "GET", path: `/leads/${id}/recent-activity`, timeoutMs: 90_000 }),
+  );
 }

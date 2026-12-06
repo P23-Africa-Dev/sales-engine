@@ -52,6 +52,21 @@ return [
         'max_results' => (int) env('SERPER_MAX_RESULTS', 20),
         // Google Maps listings for company discovery (website + phone + address per business).
         'places_enabled' => (bool) env('SERPER_PLACES_ENABLED', true),
+        // Maps depth: main business cities searched per country, and result pages per search
+        // (a second page is only fetched when the first came back full).
+        'places_cities' => (int) env('SERPER_PLACES_CITIES', 3),
+        'places_pages' => (int) env('SERPER_PLACES_PAGES', 2),
+    ],
+
+    // Official company registers for director lookups (DirectorLookup).
+    'companies_house' => [
+        'api_key' => env('COMPANIES_HOUSE_API_KEY'),
+        'base_url' => env('COMPANIES_HOUSE_BASE_URL', 'https://api.company-information.service.gov.uk'),
+    ],
+
+    'france_registry' => [
+        'enabled' => (bool) env('FRANCE_REGISTRY_ENABLED', true),
+        'base_url' => env('FRANCE_REGISTRY_BASE_URL', 'https://recherche-entreprises.api.gouv.fr'),
     ],
 
     'mono' => [

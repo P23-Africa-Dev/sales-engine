@@ -41,10 +41,10 @@ final class DiscoveryGeo
             return self::$regionsCache;
         }
 
-        $path = __DIR__ . '/data/geo-regions.php';
+        $path = __DIR__.'/data/geo-regions.php';
         $loaded = is_file($path) ? require $path : [];
         if (! is_array($loaded) || $loaded === []) {
-            throw new \RuntimeException('Discovery geo catalog missing or empty at ' . $path);
+            throw new \RuntimeException('Discovery geo catalog missing or empty at '.$path);
         }
 
         /** @var list<array{label: string, gl: string, hunterCountry: string, aliases: list<string>, cities: array<string, string>}> $loaded */
@@ -109,7 +109,7 @@ final class DiscoveryGeo
     public function selectedCountryLabels(IcpBrief $brief): array
     {
         return array_values(array_map(
-            static fn(array $region): string => $region['label'],
+            static fn (array $region): string => $region['label'],
             $this->selectedRegions($brief),
         ));
     }
@@ -158,7 +158,7 @@ final class DiscoveryGeo
 
         $city = $this->firstCityFromTerritories($brief, $region);
         $location = $city !== null
-            ? $city . ', ' . $region['label']
+            ? $city.', '.$region['label']
             : $region['label'];
 
         return [
@@ -213,11 +213,11 @@ final class DiscoveryGeo
             return $query;
         }
 
-        if (preg_match('/\b' . preg_quote($label, '/') . '\b/iu', $query)) {
+        if (preg_match('/\b'.preg_quote($label, '/').'\b/iu', $query)) {
             return $query;
         }
 
-        return trim($query . ' ' . $label);
+        return trim($query.' '.$label);
     }
 
     public function userNamedDifferentCountry(IcpBrief $brief): bool
@@ -272,8 +272,8 @@ final class DiscoveryGeo
 
         foreach ($this->regions() as $region) {
             foreach ($region['cities'] as $cityKey => $cityLabel) {
-                if (preg_match('/\b' . preg_quote($cityKey, '/') . '\b/u', $haystack)) {
-                    return $cityLabel . ', ' . $region['label'];
+                if (preg_match('/\b'.preg_quote($cityKey, '/').'\b/u', $haystack)) {
+                    return $cityLabel.', '.$region['label'];
                 }
             }
             $iso = mb_strtolower($region['hunterCountry']);
@@ -306,7 +306,7 @@ final class DiscoveryGeo
             ];
             if (
                 ! in_array($iso, $ambiguousIso, true)
-                && preg_match('/\b' . preg_quote($iso, '/') . '\b/u', $haystack)
+                && preg_match('/\b'.preg_quote($iso, '/').'\b/u', $haystack)
             ) {
                 return $region['label'];
             }
@@ -314,7 +314,7 @@ final class DiscoveryGeo
                 if (mb_strlen($alias) < 3) {
                     continue;
                 }
-                if (preg_match('/\b' . preg_quote($alias, '/') . '\b/u', $haystack)) {
+                if (preg_match('/\b'.preg_quote($alias, '/').'\b/u', $haystack)) {
                     return $region['label'];
                 }
             }
@@ -337,7 +337,7 @@ final class DiscoveryGeo
         foreach ($this->regions() as $region) {
             $gl = preg_quote($region['gl'], '/');
             $iso = preg_quote(mb_strtolower($region['hunterCountry']), '/');
-            if (preg_match('/(?:^|[\/\s:@])(?:' . $gl . '|' . $iso . ')\.linkedin\.com(?:[\/:?#\s]|$)/u', $haystack)) {
+            if (preg_match('/(?:^|[\/\s:@])(?:'.$gl.'|'.$iso.')\.linkedin\.com(?:[\/:?#\s]|$)/u', $haystack)) {
                 return $region['label'];
             }
         }
@@ -388,7 +388,7 @@ final class DiscoveryGeo
                 continue;
             }
             // Avoid matching .in inside .info etc. by requiring end or path boundary.
-            if (preg_match('/(?:^|[\/\s:@])(?:[\w-]+\.)*[\w-]+\.' . preg_quote($gl, '/') . '(?:[\/:?#\s]|$)/u', $haystack)) {
+            if (preg_match('/(?:^|[\/\s:@])(?:[\w-]+\.)*[\w-]+\.'.preg_quote($gl, '/').'(?:[\/:?#\s]|$)/u', $haystack)) {
                 return $region['label'];
             }
         }
@@ -410,7 +410,7 @@ final class DiscoveryGeo
                 [mb_strtolower($region['label']), mb_strtolower($region['gl']), mb_strtolower($region['hunterCountry'])],
                 $region['aliases'],
                 array_keys($region['cities']),
-                array_map(static fn(string $label): string => mb_strtolower($label), array_values($region['cities'])),
+                array_map(static fn (string $label): string => mb_strtolower($label), array_values($region['cities'])),
             );
             foreach ($candidates as $token) {
                 $token = trim((string) $token);
@@ -457,7 +457,7 @@ final class DiscoveryGeo
             foreach ($region['cities'] as $cityKey => $cityLabel) {
                 if (str_contains($cityKey, $q) || str_starts_with(mb_strtolower($cityLabel), $q)) {
                     $matches[] = [
-                        'label' => $cityLabel . ', ' . $countryLabel,
+                        'label' => $cityLabel.', '.$countryLabel,
                         'type' => 'city',
                         'country' => $countryLabel,
                         'gl' => $region['gl'],
@@ -520,7 +520,7 @@ final class DiscoveryGeo
                 return $region;
             }
 
-            if (preg_match('/\b' . preg_quote(mb_strtolower($region['label']), '/') . '\b/u', $normalized)) {
+            if (preg_match('/\b'.preg_quote(mb_strtolower($region['label']), '/').'\b/u', $normalized)) {
                 return $region;
             }
 
@@ -528,13 +528,13 @@ final class DiscoveryGeo
                 if (mb_strlen($alias) < 3) {
                     continue;
                 }
-                if (preg_match('/\b' . preg_quote($alias, '/') . '\b/u', $normalized)) {
+                if (preg_match('/\b'.preg_quote($alias, '/').'\b/u', $normalized)) {
                     return $region;
                 }
             }
 
             foreach ($region['cities'] as $cityKey => $cityLabel) {
-                if (preg_match('/\b' . preg_quote($cityKey, '/') . '\b/u', $normalized)) {
+                if (preg_match('/\b'.preg_quote($cityKey, '/').'\b/u', $normalized)) {
                     return $region;
                 }
             }
@@ -561,11 +561,43 @@ final class DiscoveryGeo
     /**
      * @param  array{label: string, gl: string, hunterCountry: string, aliases: list<string>, cities: array<string, string>}  $region
      */
+    /**
+     * The catalog city a single territory value names ("Lagos, NG" → "Lagos"), if any.
+     *
+     * @param  array{label: string, gl: string, hunterCountry: string, aliases: list<string>, cities: array<string, string>}  $region
+     */
+    public function cityInValue(string $value, array $region): ?string
+    {
+        $haystack = mb_strtolower($value);
+        foreach ($region['cities'] as $cityKey => $cityLabel) {
+            if (preg_match('/\b'.preg_quote($cityKey, '/').'\b/u', $haystack)) {
+                return $cityLabel;
+            }
+        }
+
+        return null;
+    }
+
+    /** Main search language per Serper country code, so local results come back in the local language. */
+    private const SEARCH_LANGUAGES = [
+        'de' => 'de', 'at' => 'de', 'ch' => 'de', 'nl' => 'nl', 'be' => 'nl', 'fr' => 'fr', 'sn' => 'fr', 'ci' => 'fr',
+        'cm' => 'fr', 'ma' => 'fr', 'tn' => 'fr', 'dz' => 'fr', 'es' => 'es', 'mx' => 'es', 'ar' => 'es', 'co' => 'es',
+        'cl' => 'es', 'pe' => 'es', 'it' => 'it', 'pt' => 'pt', 'br' => 'pt', 'ao' => 'pt', 'mz' => 'pt', 'pl' => 'pl',
+        'se' => 'sv', 'dk' => 'da', 'no' => 'no', 'fi' => 'fi', 'tr' => 'tr', 'jp' => 'ja', 'cn' => 'zh-cn', 'kr' => 'ko',
+        'id' => 'id', 'vn' => 'vi', 'th' => 'th', 'ru' => 'ru', 'ua' => 'uk', 'eg' => 'ar', 'sa' => 'ar', 'ae' => 'en',
+    ];
+
+    /** Search language for a Serper country code; English when the country searches in English. */
+    public function searchLanguage(string $gl): string
+    {
+        return self::SEARCH_LANGUAGES[mb_strtolower(trim($gl))] ?? 'en';
+    }
+
     private function firstCityFromTerritories(IcpBrief $brief, array $region): ?string
     {
         $haystack = mb_strtolower(implode(' ', $brief->territories));
         foreach ($region['cities'] as $cityKey => $cityLabel) {
-            if (preg_match('/\b' . preg_quote($cityKey, '/') . '\b/u', $haystack)) {
+            if (preg_match('/\b'.preg_quote($cityKey, '/').'\b/u', $haystack)) {
                 return $cityLabel;
             }
         }
@@ -602,7 +634,7 @@ final class DiscoveryGeo
                 if (mb_strlen($alias) < 3) {
                     continue;
                 }
-                if (preg_match('/\b' . preg_quote($alias, '/') . '\b/u', $lower)) {
+                if (preg_match('/\b'.preg_quote($alias, '/').'\b/u', $lower)) {
                     $found[$region['gl']] = $region['gl'];
                     break;
                 }
@@ -610,13 +642,13 @@ final class DiscoveryGeo
             if (isset($found[$region['gl']])) {
                 continue;
             }
-            if (preg_match('/\b' . preg_quote(mb_strtolower($region['label']), '/') . '\b/u', $lower)) {
+            if (preg_match('/\b'.preg_quote(mb_strtolower($region['label']), '/').'\b/u', $lower)) {
                 $found[$region['gl']] = $region['gl'];
 
                 continue;
             }
             foreach ($region['cities'] as $cityKey => $cityLabel) {
-                if (preg_match('/\b' . preg_quote($cityKey, '/') . '\b/u', $lower)) {
+                if (preg_match('/\b'.preg_quote($cityKey, '/').'\b/u', $lower)) {
                     $found[$region['gl']] = $region['gl'];
                     break;
                 }

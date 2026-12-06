@@ -336,6 +336,8 @@ class SignalToLeadService
                     'name' => $rolePerson['name'] ?? null,
                     'role' => $rolePerson['title'] ?? null,
                     'linkedin_url' => $rolePerson['linkedin_url'] ?? null,
+                    'person_source' => $rolePerson['source'] ?? null,
+                    'person_source_url' => $rolePerson['source_url'] ?? null,
                     'result' => $enriched,
                     'is_person' => $rolePerson !== null,
                 ];
@@ -512,7 +514,11 @@ class SignalToLeadService
                 ?? ($chosen['is_person'] ? $chosen['linkedin_url'] : null)
                 ?? $this->nonEmpty($signal->post_url),
             'confidence' => $this->nonEmpty($emailSource['confidence'] ?? null) ?? $this->nonEmpty($phoneSource['confidence'] ?? null),
-        ], $status, $emailSource];
+        ] + array_filter([
+            // Where the person's name and role came from (e.g. "Companies House"), only when known.
+            'person_source' => $chosen['is_person'] ? ($chosen['person_source'] ?? null) : null,
+            'person_source_url' => $chosen['is_person'] ? ($chosen['person_source_url'] ?? null) : null,
+        ]), $status, $emailSource];
     }
 
     /**
@@ -602,7 +608,7 @@ class SignalToLeadService
      * (other firms' people are rejected and titles are never guessed). The contact waterfall
      * is deferred: the orchestrator finds their contacts afterwards.
      *
-     * @return array{name: string, title: ?string, linkedin_url: ?string}|null
+     * @return array{name: string, title: ?string, linkedin_url: ?string, source: ?string, source_url: ?string}|null
      */
     private function findTargetRolePerson(Organization $organization, SocialSignal $signal, string $company): ?array
     {
@@ -619,7 +625,13 @@ class SignalToLeadService
 
         $this->profileEnrichment->setDeferContactWaterfall(true);
         try {
-            $found = $this->profileEnrichment->enrichCompanyDecisionMaker($organization, $icp, $company, $brief, ['company' => $company]);
+            // Headquarters first (it picks the country's register), else where the event happened.
+            $firmographics = is_array($signal->meta['firmographics'] ?? null) ? $signal->meta['firmographics'] : [];
+            $found = $this->profileEnrichment->enrichCompanyDecisionMaker($organization, $icp, $company, $brief, array_filter([
+                'company' => $company,
+                'location' => $this->nonEmpty($firmographics['headquarters'] ?? null) ?? $this->nonEmpty($signal->territory),
+                'website' => $this->companyWebsite($signal),
+            ]));
         } catch (\Throwable $e) {
             $this->usageTracker->logEnrichment(
                 $organization,
@@ -651,6 +663,8 @@ class SignalToLeadService
             'name' => $name,
             'title' => $title,
             'linkedin_url' => $this->nonEmpty($found['linkedin_url'] ?? null),
+            'source' => $this->nonEmpty($found['decision_maker_source'] ?? null),
+            'source_url' => $this->nonEmpty($found['decision_maker_source_url'] ?? null),
         ];
     }
 

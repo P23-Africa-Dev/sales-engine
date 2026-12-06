@@ -36,6 +36,7 @@ use App\Http\Controllers\Api\V1\OutreachDomainController;
 use App\Http\Controllers\Api\V1\OutreachInboxController;
 use App\Http\Controllers\Api\V1\OutreachSenderController;
 use App\Http\Controllers\Api\V1\OutreachSetupRequestController;
+use App\Http\Controllers\Api\V1\RecentActivityController;
 use App\Http\Controllers\Api\V1\ReminderController;
 use App\Http\Controllers\Api\V1\SendGridInboundController;
 use App\Http\Controllers\Api\V1\SendGridWebhookController;
@@ -169,6 +170,9 @@ Route::middleware(['auth:sanctum', 'org.resolve'])->group(function () {
 
     Route::get('/opportunities', [OpportunityController::class, 'index']);
     Route::get('/opportunities/export', [OpportunityController::class, 'export'])->middleware('throttle:10,1');
+    // On-demand "last 30 days" brief (2 searches + 1 AI call, cached a week).
+    Route::get('/opportunities/{id}/recent-activity', [RecentActivityController::class, 'forOpportunity'])->whereNumber('id')->middleware('throttle:30,1');
+    Route::get('/leads/{id}/recent-activity', [RecentActivityController::class, 'forLead'])->whereNumber('id')->middleware('throttle:30,1');
     Route::get('/social-listening/signals', [SocialListeningController::class, 'indexSignals']);
     Route::get('/social-listening/filters', [SocialListeningController::class, 'filters']);
     Route::get('/social-listening/signals/{id}', [SocialListeningController::class, 'showSignal']);
